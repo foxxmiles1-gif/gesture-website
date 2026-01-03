@@ -1,0 +1,120 @@
+<<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Gesture-Controlled Visual Learning Demo</title>
+  <style>
+    body {
+      margin: 0;
+      background: #0f172a;
+      color: white;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    canvas {
+      border-radius: 16px;
+      margin-top: 12px;
+    }
+    .hint {
+      opacity: 0.8;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <h2>🖐 Gesture‑Controlled Visual Learning</h2>
+  <video id="video" autoplay playsinline style="display:none"></video>
+  <canvas id="canvas" width="640" height="480"></canvas>
+  <div class="hint">Move your hand → control the circle | Pinch → change color</div>
+
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    let circle = { x: 320, y: 240, r: 35, color: "#38bdf8" };
+    let lastX = circle.x;
+    let lastY = circle.y;
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.beginPath();
+      ctx.arc(circle.x, circle.y, circle.r, 0, Math.PI * 2);
+      ctx.fillStyle = circle.color;
+      ctx.fill();
+    }
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.6
+    });
+
+    hands.onResults(results => {
+      if (!results.multiHandLandmarks) return;
+
+      // 找到距离上一帧圆最近的手
+      let bestHand = null;
+      let bestScore = Infinity;
+
+      results.multiHandLandmarks.forEach(hand => {
+        const tip = hand[8]; // 食指尖
+        const x = tip.x * canvas.width;
+        const y = tip.y * canvas.height;
+
+        const dx = x - lastX;
+        const dy = y - lastY;
+        const dist = dx*dx + dy*dy;
+
+        if (dist < bestScore) {
+          bestScore = dist;
+          bestHand = hand;
+        }
+      });
+
+      if (!bestHand) return;
+
+      const indexTip = bestHand[8];
+      const thumbTip = bestHand[4];
+
+      // 映射到圆
+      circle.x = indexTip.x * canvas.width;
+      circle.y = indexTip.y * canvas.height;
+
+      // 捏合检测
+      const dx = indexTip.x - thumbTip.x;
+      const dy = indexTip.y - thumbTip.y;
+      const distance = Math.sqrt(dx*dx + dy*dy);
+
+      circle.color = distance < 0.04 ? "#f472b6" : "#38bdf8";
+
+      lastX = circle.x;
+      lastY = circle.y;
+
+      draw();
+    });
+
+    const camera = new Camera(video, {
+      onFrame: async () => {
+        await hands.send({ image: video });
+      },
+      width: 640,
+      height: 480
+    });
+
+    camera.start();
+  </script>
+</body>
+</html>
